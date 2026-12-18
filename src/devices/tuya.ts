@@ -8050,7 +8050,23 @@ export const definitions: DefinitionWithExtend[] = [
         model: "TS0601_switch_6_gang",
         vendor: "Tuya",
         description: "6 gang switch",
-        extend: [tuya.modernExtend.tuyaBase({dp: true})],
+        extend: [
+            tuya.modernExtend.tuyaBase({
+                dp: true,
+                // Doesn't report the relay states after a power cut, query them when it rejoins
+                queryOnDeviceAnnounce: (device) => ["_TZE204_gxbdnfrh", "_TZE28C1000000_gxbdnfrh"].includes(device.manufacturerName),
+            }),
+        ],
+        toZigbee: [
+            {
+                key: ["state"],
+                convertSet: tuya.tz.datapoints.convertSet,
+                // The relay states can't be read through genOnOff, a dataQuery makes the device report all datapoints
+                convertGet: async (entity, key, meta) => {
+                    await entity.command("manuSpecificTuya", "dataQuery", {});
+                },
+            },
+        ],
         configure: async (device, coordinatorEndpoint) => {
             if (["_TZE204_gxbdnfrh", "_TZE28C1000000_gxbdnfrh", "_TZE284_znkkcauq"].includes(device.manufacturerName)) {
                 // DP only devices, the genOnOff bind fails with INVALID_EP on some units
@@ -10118,6 +10134,7 @@ export const definitions: DefinitionWithExtend[] = [
         extend: [
             tuya.modernExtend.tuyaBase(),
             tuya.modernExtend.tuyaOnOff({
+                powerOnBehavior: (m) => m === "_TZ3000_udl7uyd2",
                 powerOnBehavior2: (m) => ["_TZ3000_bzzgvet0", "_TZ3000_p26flek3", "_TZ3000_ysiog9xi"].includes(m),
                 switchType: (m) => ["_TZ3000_bzzgvet0", "_TZ3000_p26flek3", "_TZ3000_udl7uyd2", "_TZ3000_ysiog9xi"].includes(m),
                 backlightModeOffOn: (m) => ["_TZ3000_bzzgvet0", "_TZ3000_p26flek3", "_TZ3000_udl7uyd2"].includes(m),
@@ -10235,6 +10252,7 @@ export const definitions: DefinitionWithExtend[] = [
                 switchType: (m) => m !== "_TZ3210_jqg2a5yn",
                 endpoints: ["l1", "l2"],
                 powerOutageMemory: (m) => !["_TZ3210_6smingw0", "_TZ3210_jqg2a5yn"].includes(m),
+                powerOnBehavior: (m) => m === "_TZ3210_jqg2a5yn",
                 onOffCountdown: (m) => ["_TZ3000_hznzbl0x", "_TZ3210_6smingw0", "_TZ3210_jqg2a5yn"].includes(m),
                 indicatorMode: (m) => ["_TZ3210_6smingw0", "_TZ3210_jqg2a5yn"].includes(m),
                 backlightModeOffOn: (m) => ["_TZ3210_6smingw0", "_TZ3210_jqg2a5yn"].includes(m),
