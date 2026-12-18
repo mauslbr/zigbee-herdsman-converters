@@ -776,6 +776,81 @@ describe("lib/tuya", () => {
         });
     });
 
+    describe("Nova Digital Safira switches", () => {
+        const resolve = async (modelID: string, manufacturerName: string, endpoints: number[]) => {
+            const device = mockDevice({modelID, manufacturerName, endpoints: endpoints.map((Id) => ({ID: Id, inputClusterIDs: [0, 6]}))});
+            const definition = await findByDevice(device);
+            const exposes = typeof definition.exposes === "function" ? definition.exposes(device, {}) : definition.exposes;
+            return {device, definition, properties: exposes.map((expose) => expose.property).filter((property) => property)};
+        };
+        const metaFor = (device: ReturnType<typeof mockDevice>, definition: Definition, message: KeyValue): Tz.Meta => ({
+            state: {},
+            device,
+            message,
+            mapped: definition,
+            options: {},
+            publish: () => {},
+            endpoint_name: undefined,
+        });
+
+        it.each([
+            ["SA-1", "TS0001", "_TZ3000_udl7uyd2", [1]],
+            ["SA-2", "TS0002", "_TZ3210_jqg2a5yn", [1, 2]],
+        ])("exposes and writes the global power_on_behavior of %s", async (model, modelID, manufacturerName, endpoints) => {
+            const {device, definition, properties} = await resolve(modelID, manufacturerName, endpoints);
+
+            expect(definition.model).toBe(model);
+            expect(properties.filter((property) => property.startsWith("power_"))).toStrictEqual(["power_on_behavior"]);
+
+            const converter = definition.toZigbee.find((c) => c.key?.includes("power_on_behavior"));
+            const meta = metaFor(device, definition, {power_on_behavior: "previous"});
+            await converter.convertSet(device.endpoints[0], "power_on_behavior", "previous", meta);
+            expect(device.endpoints[0].write).toHaveBeenCalledWith("genOnOff", {moesStartUpOnOff: 2});
+        });
+
+        it("leaves power_outage_memory of the other TS0002_basic manufacturers unchanged", async () => {
+            const {properties} = await resolve("TS0002", "_TZ3000_01gpyda5", [1, 2]);
+
+            expect(properties).toContain("power_outage_memory");
+            expect(properties).not.toContain("power_on_behavior");
+        });
+
+        it.each([
+            ["SA-2", "TS0002", "_TZ3210_jqg2a5yn", [1, 2]],
+            ["SA-WK-2C", "TS0003", "_TZ3210_xfbmf71h", [1, 2, 3]],
+        ])("exposes the countdown of %s per gang", async (model, modelID, manufacturerName, endpoints) => {
+            const {definition, properties} = await resolve(modelID, manufacturerName, endpoints);
+
+            expect(definition.model).toBe(model);
+            expect(properties.filter((property) => property.startsWith("countdown"))).toStrictEqual(endpoints.map((Id) => `countdown_l${Id}`));
+        });
+
+        it("reads the relay states of SA-6 with a dataQuery", async () => {
+            const {device, definition} = await resolve("TS0601", "_TZE204_gxbdnfrh", [1]);
+            expect(definition.model).toBe("SA-6");
+
+            const converter = definition.toZigbee.find((c) => c.key?.includes("state"));
+            await converter.convertGet(device.endpoints[0], "state", metaFor(device, definition, {}));
+            expect(device.endpoints[0].command).toHaveBeenCalledWith("manuSpecificTuya", "dataQuery", {});
+        });
+
+        it.each([
+            ["_TZE204_gxbdnfrh", 1],
+            ["_TZE284_znkkcauq", 0],
+        ])("queries the relay states of %s on device announce %d time(s)", async (manufacturerName, times) => {
+            const {device, definition} = await resolve("TS0601", manufacturerName, [1]);
+            const command = vi.mocked(device.endpoints[0].command);
+            vi.useFakeTimers();
+            try {
+                await definition.onEvent?.({type: "deviceAnnounce", data: {device, options: {}, state: {}, deviceExposesChanged: () => {}}});
+                await vi.runOnlyPendingTimersAsync();
+            } finally {
+                vi.useRealTimers();
+            }
+            expect(command.mock.calls.filter((call) => call[1] === "dataQuery")).toHaveLength(times);
+        });
+    });
+
     describe("TS0601_TZE284_gnpflcoq", () => {
         let sequence = 0;
         const setup = async () => {
