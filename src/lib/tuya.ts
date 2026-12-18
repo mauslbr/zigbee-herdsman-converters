@@ -5542,7 +5542,11 @@ const tuyaModernExtend = {
             });
             toZigbee.push(tuyaTz.on_off_countdown);
             if (typeof onOffCountdown === "function") {
-                exposes.push((d) => (onOffCountdown(d.manufacturerName) ? [tuyaExposes.countdown()] : []));
+                // The countdown runs per gang and is reported with the endpoint name, so it has to be exposed that way too
+                const expose = args.endpoints
+                    ? args.endpoints.map((ee) => tuyaExposes.countdown().withAccess(ea.ALL).withEndpoint(ee))
+                    : [tuyaExposes.countdown()];
+                exposes.push((d) => (onOffCountdown(d.manufacturerName) ? expose : []));
             } else if (args.endpoints) {
                 exposes.push(...args.endpoints.map((ee) => tuyaExposes.countdown().withAccess(ea.ALL).withEndpoint(ee)));
             } else {
@@ -5587,6 +5591,12 @@ const tuyaModernExtend = {
                 // Legacy, powerOnBehavior is preferred
                 fromZigbee.push(tuyaFz.power_outage_memory);
                 toZigbee.push(tuyaTz.power_on_behavior_1);
+                if (typeof powerOnBehavior === "function" && !powerOnBehavior2) {
+                    // Both use the same attribute, a `powerOnBehavior` predicate selects the manufacturers that expose it
+                    // as `power_on_behavior`. With `powerOnBehavior2` this is already handled above.
+                    fromZigbee.push(tuyaFz.power_on_behavior_1_global);
+                    exposes.push((d) => (powerOnBehavior(d.manufacturerName) ? [e.power_on_behavior()] : []));
+                }
                 if (typeof powerOutageMemory === "function") {
                     exposes.push((d) => (powerOutageMemory(d.manufacturerName) ? [tuyaExposes.powerOutageMemory()] : []));
                 } else {
